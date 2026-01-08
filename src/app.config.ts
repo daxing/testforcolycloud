@@ -4,6 +4,9 @@ import { playground } from "@colyseus/playground";
 import { RedisDriver } from "@colyseus/redis-driver";
 import { RedisPresence } from "@colyseus/redis-presence";
 
+// Change this string to confirm new code was deployed (independent of env vars)
+const CODE_SIGNATURE = "code-sig-2026-01-08-01";
+
 // @colyseus/tools reads Redis connection from REDIS_URI.
 // Many platforms provide REDIS_URL instead, so map it for convenience.
 if (!process.env.REDIS_URI) {
@@ -52,6 +55,7 @@ export default config({
                 version: process.env.SERVER_VERSION || "1.0.0",
                 serverBootId: process.env.SERVER_BOOT_ID || null,
                 gitSha: process.env.GIT_SHA || null,
+                codeSignature: CODE_SIGNATURE,
                 timestamp: new Date().toISOString(),
                 uptime: process.uptime()
             });

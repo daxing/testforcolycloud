@@ -6,6 +6,9 @@ const SERVER_BOOT_ID =
   process.env.SERVER_BOOT_ID ||
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+// Change this string to confirm new code was deployed (independent of env vars)
+const CODE_SIGNATURE = "code-sig-2026-01-08-01";
+
 export class MyRoom extends Room<MyRoomState> {
   maxClients = 20;
 
@@ -41,7 +44,8 @@ export class MyRoom extends Room<MyRoomState> {
       playerName: player.name,
       serverVersion: this.state.serverVersion,
       serverBootId: this.state.serverBootId,
-      gitSha: this.state.gitSha
+      gitSha: this.state.gitSha,
+      codeSignature: CODE_SIGNATURE
     });
   }
 

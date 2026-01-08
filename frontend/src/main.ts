@@ -125,7 +125,8 @@ async function connect() {
     room.onMessage("joined", (message: any) => {
       const boot = message.serverBootId ? ` boot:${message.serverBootId}` : '';
       const sha = message.gitSha ? ` sha:${message.gitSha}` : '';
-      log(`🎉 加入成功! 玩家: ${message.playerName}${boot}${sha}`, 'success');
+      const sig = message.codeSignature ? ` sig:${message.codeSignature}` : '';
+      log(`🎉 加入成功! 玩家: ${message.playerName}${boot}${sha}${sig}`, 'success');
     });
 
     // 监听断线
@@ -182,7 +183,8 @@ async function checkVersion() {
     const httpUrl = serverUrl.replace('ws://', 'http://').replace('wss://', 'https://');
     const response = await fetch(`${httpUrl}/version`);
     const data = await response.json();
-    log(`🔢 服务器版本: ${data.version}, 运行时间: ${Math.floor(data.uptime)}秒, 时间戳: ${data.timestamp}`, 'success');
+    const sig = data.codeSignature ? `, 签名: ${data.codeSignature}` : '';
+    log(`🔢 服务器版本: ${data.version}${sig}, 运行时间: ${Math.floor(data.uptime)}秒, 时间戳: ${data.timestamp}`, 'success');
   } catch (e: any) {
     log('❌ 无法获取版本信息: ' + e.message, 'error');
   }
