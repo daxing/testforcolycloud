@@ -1,6 +1,24 @@
 import config from "@colyseus/tools";
 import { monitor } from "@colyseus/monitor";
 import { playground } from "@colyseus/playground";
+import { RedisDriver } from "@colyseus/redis-driver";
+import { RedisPresence } from "@colyseus/redis-presence";
+
+// @colyseus/tools reads Redis connection from REDIS_URI.
+// Many platforms provide REDIS_URL instead, so map it for convenience.
+if (!process.env.REDIS_URI) {
+    process.env.REDIS_URI = process.env.REDIS_URL || process.env.REDIS_TLS_URL;
+}
+
+// Enable Redis whenever a connection URI is provided.
+// This makes local and Cloud behavior consistent.
+const redisUri = process.env.REDIS_URI;
+const redisOptions = redisUri
+    ? {
+        driver: new RedisDriver(redisUri),
+        presence: new RedisPresence(redisUri),
+    }
+    : {};
 
 /**
  * Import your Room files
@@ -8,6 +26,11 @@ import { playground } from "@colyseus/playground";
 import { MyRoom } from "./rooms/MyRoom";
 
 export default config({
+
+    // Enable Redis presence/driver when REDIS_URI/REDIS_URL is set.
+    options: {
+        ...redisOptions,
+    },
 
     initializeGameServer: (gameServer) => {
         /**
@@ -27,6 +50,8 @@ export default config({
         app.get("/version", (req, res) => {
             res.json({
                 version: process.env.SERVER_VERSION || "1.0.0",
+                serverBootId: process.env.SERVER_BOOT_ID || null,
+                gitSha: process.env.GIT_SHA || null,
                 timestamp: new Date().toISOString(),
                 uptime: process.uptime()
             });

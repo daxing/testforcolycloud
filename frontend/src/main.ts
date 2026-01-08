@@ -5,6 +5,8 @@ import './style.css';
 interface RoomState {
   counter: number;
   serverVersion: string;
+  serverBootId?: string;
+  gitSha?: string;
   players: any; // MapSchema 类型
 }
 
@@ -88,7 +90,11 @@ async function connect() {
 
     const render = (state: RoomState) => {
       counterDiv.textContent = String(state.counter ?? 0);
-      serverVersionSpan.textContent = String(state.serverVersion ?? '-');
+      // keep UX unchanged: show extra identity in the same field
+      const version = String(state.serverVersion ?? '-');
+      const boot = state.serverBootId ? ` boot:${state.serverBootId}` : '';
+      const sha = state.gitSha ? ` sha:${state.gitSha}` : '';
+      serverVersionSpan.textContent = `${version}${boot}${sha}`;
       playerCountSpan.textContent = String(state.players?.size ?? 0);
     };
 
@@ -117,7 +123,9 @@ async function connect() {
 
     // 监听消息
     room.onMessage("joined", (message: any) => {
-      log(`🎉 加入成功! 玩家: ${message.playerName}`, 'success');
+      const boot = message.serverBootId ? ` boot:${message.serverBootId}` : '';
+      const sha = message.gitSha ? ` sha:${message.gitSha}` : '';
+      log(`🎉 加入成功! 玩家: ${message.playerName}${boot}${sha}`, 'success');
     });
 
     // 监听断线

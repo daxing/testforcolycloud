@@ -1,6 +1,11 @@
 import { Room, Client } from "@colyseus/core";
 import { MyRoomState, Player } from "./schema/MyRoomState";
 
+// one id per node process
+const SERVER_BOOT_ID =
+  process.env.SERVER_BOOT_ID ||
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
 export class MyRoom extends Room<MyRoomState> {
   maxClients = 20;
 
@@ -9,6 +14,10 @@ export class MyRoom extends Room<MyRoomState> {
 
     // Colyseus 0.16+ recommended: register schema state via setState()
     this.setState(new MyRoomState());
+
+    // stamp server identity into room state
+    this.state.serverBootId = SERVER_BOOT_ID;
+    this.state.gitSha = process.env.GIT_SHA || "";
     
     // 消息处理：增加计数器
     this.onMessage("increment", (client, message) => {
@@ -30,7 +39,9 @@ export class MyRoom extends Room<MyRoomState> {
     client.send("joined", {
       sessionId: client.sessionId,
       playerName: player.name,
-      serverVersion: this.state.serverVersion
+      serverVersion: this.state.serverVersion,
+      serverBootId: this.state.serverBootId,
+      gitSha: this.state.gitSha
     });
   }
 

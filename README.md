@@ -166,6 +166,8 @@ loadtest/
 | `PORT` | 服务器端口 | `2567` |
 | `SERVER_VERSION` | 服务器版本标识（用于热更新测试） | `1.0.0` |
 | `NODE_ENV` | 运行环境 | `development` |
+| `REDIS_URI` | Redis 连接（用于多节点 presence/driver 协调） | - |
+| `REDIS_URL` | `REDIS_URI` 的别名（项目会自动映射） | - |
 
 ## 📝 关键实现细节
 

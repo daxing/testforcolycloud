@@ -1,0 +1,29 @@
+version: "3.8"
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: testforcolycloud-redis
+    restart: unless-stopped
+    ports:
+      - "16379:6379"
+    environment:
+      # 修改为你自己的密码
+      REDIS_PASSWORD: "change_me_please"
+    # IMPORTANT:
+    # Use $$ to escape variable interpolation in docker-compose,
+    # so $${REDIS_PASSWORD} is expanded inside the container.
+    command:
+      - "sh"
+      - "-c"
+      - "redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  redis-data:

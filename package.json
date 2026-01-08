@@ -33,6 +33,8 @@
   "dependencies": {
     "@colyseus/monitor": "^0.16.0",
     "@colyseus/playground": "^0.16.0",
+    "@colyseus/redis-driver": "^0.16.1",
+    "@colyseus/redis-presence": "^0.16.4",
     "@colyseus/tools": "^0.16.0",
     "colyseus": "^0.16.0",
     "express": "^4.18.2"
