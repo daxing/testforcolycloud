@@ -1,0 +1,14 @@
+node_modules
+build
+.colyseus-cloud.json
+.devmode.json
+.env
+.DS_Store
+*.log
+
+# Frontend
+frontend/node_modules
+frontend/dist
+
+# Generated public folder
+public/
