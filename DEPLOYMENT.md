@@ -21,7 +21,7 @@ cd ..
 npx colyseus-cloud login
 
 # 设置版本号并部署
-SERVER_VERSION=1.0.0 npx colyseus-cloud deploy
+SERVER_VERSION=2.0.0 npx colyseus-cloud deploy
 ```
 
 ### 方法 2: 更新版本并重新部署
