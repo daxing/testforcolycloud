@@ -1,5 +1,6 @@
 import { Room, Client } from "@colyseus/core";
 import { MyRoomState, Player } from "./schema/MyRoomState";
+import { ReqTaskQueue } from "../common/ReqTaskQueue";
 
 // one id per node process
 const SERVER_BOOT_ID =
@@ -17,13 +18,58 @@ export class MyRoom extends Room<MyRoomState> {
   private static activeRooms = new Set<MyRoom>();
   private static shutdownInProgress = false;
 
-  static async flushAllSnapshots(reason: string) {
+  static async beginShutdownAndDrain(reason: string, timeoutMs: number) {
     MyRoom.shutdownInProgress = true;
+    const rooms = Array.from(MyRoom.activeRooms);
+
+    // Stop accepting new work first.
+    rooms.forEach((room) => room.stopQueue(reason));
+
+    console.log(
+      `[drain] begin reason=${reason} rooms=${rooms.length} timeoutMs=${timeoutMs}`
+    );
+
+    const results = await Promise.allSettled(
+      rooms.map((room) => room.waitForQueueIdle(timeoutMs, reason))
+    );
+
+    const rejected = results.filter((r) => r.status === "rejected").length;
+    if (rejected > 0) {
+      console.warn(`[drain] completed with errors rejected=${rejected}`);
+    } else {
+      console.log("[drain] completed successfully");
+    }
+  }
+
+  static async flushAllSnapshots(reason: string) {
     const rooms = Array.from(MyRoom.activeRooms);
     await Promise.allSettled(rooms.map((room) => room.flushSnapshot(reason)));
   }
 
   private roomCode: string = "default";
+
+  private reqQueue!: ReqTaskQueue;
+
+  private stopQueue(reason: string) {
+    try {
+      // Prevent new clients from joining while draining.
+      this.lock();
+    } catch {}
+
+    if (this.reqQueue) {
+      this.reqQueue.stop(reason);
+      console.log(
+        `[drain] stopQueue roomId=${this.roomId} roomCode=${this.roomCode} pending=${this.reqQueue.pendingCount} reason=${reason}`
+      );
+    }
+  }
+
+  private async waitForQueueIdle(timeoutMs: number, reason: string) {
+    if (!this.reqQueue) {
+      return;
+    }
+    await this.reqQueue.waitForIdle(timeoutMs, reason);
+  }
 
   private get snapshotKey() {
     return `${SNAPSHOT_KEY_PREFIX}${this.roomCode}`;
@@ -123,6 +169,9 @@ export class MyRoom extends Room<MyRoomState> {
 
   // Reject join attempts without a valid roomCode.
   async onAuth(_client: Client, options: any) {
+    if (MyRoom.shutdownInProgress) {
+      throw new Error("server is shutting down");
+    }
     const roomCode = this.normalizeRoomCode(options?.roomCode || options?.code);
     if (!roomCode) {
       throw new Error("roomCode is required (1-32 chars: a-zA-Z0-9_-)");
@@ -144,6 +193,10 @@ export class MyRoom extends Room<MyRoomState> {
     this.roomCode = roomCode;
     this.setMetadata({ roomCode: this.roomCode });
 
+    this.reqQueue = new ReqTaskQueue({
+      name: `my_room:${this.roomCode}:${this.roomId}`,
+    });
+
     MyRoom.activeRooms.add(this);
 
     // stamp server identity into room state
@@ -155,7 +208,14 @@ export class MyRoom extends Room<MyRoomState> {
     
     // 消息处理：增加计数器
     this.onMessage("increment", (client, message) => {
-      this.state.counter++;
+      void this.reqQueue.enqueue("increment", async () => {
+        this.state.counter++;
+      }).catch((e) => {
+        // best-effort: ignore new requests during shutdown
+        if (!MyRoom.shutdownInProgress) {
+          console.warn("[queue] failed to handle increment:", e);
+        }
+      });
     });
 
     console.log("MyRoom initialized with version:", this.state.serverVersion);
@@ -193,6 +253,10 @@ export class MyRoom extends Room<MyRoomState> {
         this.state.players.delete(client.sessionId);
       } else {
         // 异常断线，允许重连 - 这是热更新测试的关键
+        if (MyRoom.shutdownInProgress) {
+          // During shutdown, do not wait for reconnections.
+          throw new Error("server is shutting down");
+        }
         console.log(`Allowing reconnection for ${client.sessionId}...`);
         await this.allowReconnection(client, 30); // 30秒重连窗口
         console.log(`Client ${client.sessionId} reconnected!`);

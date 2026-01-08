@@ -24,6 +24,19 @@ const redisOptions = redisUri
     }
     : {};
 
+// When running multiple local processes (e.g. pm2 instances), @colyseus/tools will
+// offset the listening port by NODE_APP_INSTANCE (2567 + instance).
+// Expose a per-process publicAddress so the client can connect to the correct process.
+const basePort = Number(process.env.PORT || 2567);
+const hasPm2Instance = process.env.NODE_APP_INSTANCE !== undefined;
+const processNumber = hasPm2Instance ? Number(process.env.NODE_APP_INSTANCE) : 0;
+const inferredLocalPublicAddress = hasPm2Instance
+    ? `localhost:${basePort + processNumber}`
+    : undefined;
+const publicAddress =
+    process.env.PUBLIC_ADDRESS ||
+    (process.env.COLYSEUS_CLOUD === undefined ? inferredLocalPublicAddress : undefined);
+
 /**
  * Import your Room files
  */
@@ -34,6 +47,7 @@ export default config({
     // Enable Redis presence/driver when REDIS_URI/REDIS_URL is set.
     options: {
         ...redisOptions,
+        ...(publicAddress ? { publicAddress } : {}),
         // Explicitly enable graceful shutdown so the process waits for
         // async hooks (onLeave/onDispose/onBeforeShutdown) during SIGTERM/SIGINT.
         gracefullyShutdown: true,
@@ -50,6 +64,9 @@ export default config({
         // (Server.onBeforeShutdown is awaited; Room.onBeforeShutdown is not.)
         gameServer.onBeforeShutdown(async () => {
             try {
+                console.log("[shutdown] server onBeforeShutdown: draining room queues...");
+                await MyRoom.beginShutdownAndDrain("serverBeforeShutdown", 5000);
+                console.log("[shutdown] server onBeforeShutdown: room queues drained.");
                 console.log("[shutdown] server onBeforeShutdown: flushing room snapshots...");
                 await MyRoom.flushAllSnapshots("serverBeforeShutdown");
                 console.log("[shutdown] server onBeforeShutdown: room snapshots flushed.");
@@ -137,6 +154,11 @@ export default config({
         /**
          * Before before gameServer.listen() is called.
          */
+        console.log("[boot] PORT=", process.env.PORT || "(default 2567)");
+        console.log("[boot] NODE_APP_INSTANCE=", process.env.NODE_APP_INSTANCE || "(unset)");
+        console.log("[boot] inferredLocalPublicAddress=", inferredLocalPublicAddress || "(unset)");
+        console.log("[boot] publicAddress=", publicAddress || "(unset)");
+        console.log("[boot] redis=", redisUri ? "enabled" : "disabled");
         console.log("🎮 Colyseus Cloud 热更新测试服务器");
         console.log(`🔢 服务器版本: ${process.env.SERVER_VERSION || "1.0.0"}`);
         console.log("📚 测试说明:");
