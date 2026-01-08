@@ -3,6 +3,9 @@ build
 .colyseus-cloud.json
 .devmode.json
 .env
+.env.*
+!.env.example
+!.env.*.example
 .DS_Store
 *.log
 

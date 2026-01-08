@@ -9,18 +9,149 @@ const SERVER_BOOT_ID =
 // Change this string to confirm new code was deployed (independent of env vars)
 const CODE_SIGNATURE = "code-sig-2026-01-08-01";
 
+const SNAPSHOT_KEY_PREFIX = "my_room:snapshot:";
+
 export class MyRoom extends Room<MyRoomState> {
   maxClients = 20;
 
-  onCreate (options: any) {
+  private static activeRooms = new Set<MyRoom>();
+  private static shutdownInProgress = false;
+
+  static async flushAllSnapshots(reason: string) {
+    MyRoom.shutdownInProgress = true;
+    const rooms = Array.from(MyRoom.activeRooms);
+    await Promise.allSettled(rooms.map((room) => room.flushSnapshot(reason)));
+  }
+
+  private roomCode: string = "default";
+
+  private get snapshotKey() {
+    return `${SNAPSHOT_KEY_PREFIX}${this.roomCode}`;
+  }
+
+  private normalizeRoomCode(input: unknown): string | null {
+    const roomCode = String(input || "").trim();
+    if (!roomCode) {
+      return null;
+    }
+
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(roomCode)) {
+      return null;
+    }
+
+    return roomCode;
+  }
+
+  private async restoreSnapshotIfAny() {
+    // Presence is configured in app.config.ts (RedisPresence when REDIS_URI exists).
+    // Without Redis, this won't survive real process restarts.
+    const presence: any = this.presence as any;
+    if (!presence || typeof presence.get !== "function") {
+      return;
+    }
+
+    const raw = await presence.get(this.snapshotKey);
+    if (!raw) {
+      console.log(`[snapshot] restore miss roomCode=${this.roomCode} key=${this.snapshotKey}`);
+      return;
+    }
+
+    try {
+      const data = JSON.parse(raw);
+      if (typeof data?.counter === "number") {
+        this.state.counter = data.counter;
+      }
+
+      console.log(
+        `[snapshot] restored roomCode=${this.roomCode} key=${this.snapshotKey}` +
+          ` counter=${this.state.counter} reason=${String(data?.reason ?? "-")}` +
+          ` savedAt=${String(data?.savedAt ?? "-")}`
+      );
+    } catch (e) {
+      console.warn("Failed to parse snapshot:", e);
+    }
+  }
+
+  private async saveSnapshot(reason: string) {
+    const presence: any = this.presence as any;
+    if (!presence || typeof presence.set !== "function") {
+      return;
+    }
+
+    const payload = {
+      roomCode: this.roomCode,
+      counter: this.state.counter,
+      serverVersion: this.state.serverVersion,
+      savedAt: new Date().toISOString(),
+      reason,
+    };
+
+    try {
+      await presence.set(this.snapshotKey, JSON.stringify(payload));
+
+      console.log(
+        `[snapshot] saved roomId=${this.roomId} roomCode=${this.roomCode}` +
+          ` key=${this.snapshotKey} counter=${this.state.counter}` +
+          ` reason=${reason} savedAt=${payload.savedAt}`
+      );
+    } catch (e) {
+      console.warn("Failed to save snapshot:", e);
+    }
+  }
+
+  public async flushSnapshot(reason: string) {
+    await this.saveSnapshot(reason);
+  }
+
+  private async cleanupSnapshotIfAny() {
+    const presence: any = this.presence as any;
+    if (!presence || typeof presence.del !== "function") {
+      return;
+    }
+
+    try {
+      await presence.del(this.snapshotKey);
+
+      console.log(
+        `[snapshot] cleaned roomId=${this.roomId} roomCode=${this.roomCode}` +
+          ` key=${this.snapshotKey}`
+      );
+    } catch (e) {
+      console.warn("Failed to cleanup snapshot:", e);
+    }
+  }
+
+  // Reject join attempts without a valid roomCode.
+  async onAuth(_client: Client, options: any) {
+    const roomCode = this.normalizeRoomCode(options?.roomCode || options?.code);
+    if (!roomCode) {
+      throw new Error("roomCode is required (1-32 chars: a-zA-Z0-9_-)");
+    }
+    return true;
+  }
+
+  async onCreate (options: any) {
     console.log("MyRoom created!", options);
 
     // Colyseus 0.16+ recommended: register schema state via setState()
     this.setState(new MyRoomState());
 
+    // roomCode drives matchmaking (filterBy) and snapshot key
+    const roomCode = this.normalizeRoomCode(options?.roomCode || options?.code);
+    if (!roomCode) {
+      throw new Error("roomCode is required (1-32 chars: a-zA-Z0-9_-)");
+    }
+    this.roomCode = roomCode;
+    this.setMetadata({ roomCode: this.roomCode });
+
+    MyRoom.activeRooms.add(this);
+
     // stamp server identity into room state
     this.state.serverBootId = SERVER_BOOT_ID;
     this.state.gitSha = process.env.GIT_SHA || "";
+
+    // restore snapshot (if any)
+    await this.restoreSnapshotIfAny();
     
     // 消息处理：增加计数器
     this.onMessage("increment", (client, message) => {
@@ -28,6 +159,10 @@ export class MyRoom extends Room<MyRoomState> {
     });
 
     console.log("MyRoom initialized with version:", this.state.serverVersion);
+  }
+
+  onBeforeShutdown() {
+    return super.onBeforeShutdown();
   }
 
   onJoin (client: Client, options: any) {
@@ -69,7 +204,15 @@ export class MyRoom extends Room<MyRoomState> {
     }
   }
 
-  onDispose() {
+  async onDispose() {
+    MyRoom.activeRooms.delete(this);
+
+    // Normal lifecycle: room disposed because it's empty → cleanup snapshots.
+    // During server shutdown, keep snapshots for restart recovery.
+    if (!MyRoom.shutdownInProgress) {
+      await this.cleanupSnapshotIfAny();
+    }
+
     console.log("MyRoom", this.roomId, "disposing...");
   }
 

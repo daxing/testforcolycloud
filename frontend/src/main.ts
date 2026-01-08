@@ -20,6 +20,7 @@ let reconnectCount = 0;
 // DOM 元素
 const statusDiv = document.getElementById('status') as HTMLDivElement;
 const serverUrlInput = document.getElementById('serverUrl') as HTMLInputElement;
+const roomCodeInput = document.getElementById('roomCode') as HTMLInputElement;
 const playerNameInput = document.getElementById('playerName') as HTMLInputElement;
 const connectBtn = document.getElementById('connectBtn') as HTMLButtonElement;
 const disconnectBtn = document.getElementById('disconnectBtn') as HTMLButtonElement;
@@ -74,8 +75,16 @@ async function connect() {
     updateStatus('connecting', '🔄 正在连接...');
     log('尝试连接到服务器: ' + serverUrlInput.value);
 
+    const roomCode = (roomCodeInput?.value || '').trim();
+    if (!roomCode) {
+      log('❌ 房间号(roomCode)必填', 'error');
+      updateStatus('disconnected', '❌ 房间号必填');
+      return;
+    }
+
     client = new Client(serverUrlInput.value);
     room = await client.joinOrCreate<RoomState>("my_room", { 
+      roomCode,
       name: playerNameInput.value || undefined 
     });
 

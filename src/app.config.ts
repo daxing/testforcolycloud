@@ -1,6 +1,7 @@
 import config from "@colyseus/tools";
 import { monitor } from "@colyseus/monitor";
 import { playground } from "@colyseus/playground";
+import { matchMaker } from "@colyseus/core";
 import { RedisDriver } from "@colyseus/redis-driver";
 import { RedisPresence } from "@colyseus/redis-presence";
 
@@ -33,13 +34,29 @@ export default config({
     // Enable Redis presence/driver when REDIS_URI/REDIS_URL is set.
     options: {
         ...redisOptions,
+        // Explicitly enable graceful shutdown so the process waits for
+        // async hooks (onLeave/onDispose/onBeforeShutdown) during SIGTERM/SIGINT.
+        gracefullyShutdown: true,
     },
 
     initializeGameServer: (gameServer) => {
         /**
          * Define your room handlers:
          */
-        gameServer.define('my_room', MyRoom);
+        // Match rooms deterministically by client-provided roomCode.
+        gameServer.define('my_room', MyRoom).filterBy(["roomCode"]);
+
+        // Ensure room snapshots are flushed before the server begins shutdown.
+        // (Server.onBeforeShutdown is awaited; Room.onBeforeShutdown is not.)
+        gameServer.onBeforeShutdown(async () => {
+            try {
+                console.log("[shutdown] server onBeforeShutdown: flushing room snapshots...");
+                await MyRoom.flushAllSnapshots("serverBeforeShutdown");
+                console.log("[shutdown] server onBeforeShutdown: room snapshots flushed.");
+            } catch (e) {
+                console.warn("Failed to flush snapshots on server shutdown:", e);
+            }
+        });
 
     },
 
@@ -59,6 +76,35 @@ export default config({
                 timestamp: new Date().toISOString(),
                 uptime: process.uptime()
             });
+        });
+
+        // 根据“房间号(roomCode)”进入或创建房间。
+        // 前端先调用此接口获取 roomId，再使用 colyseus.js 的 joinById(roomId) 连接。
+        app.get("/roomByCode/:code", async (req, res) => {
+            try {
+                const roomCode = String(req.params.code || "").trim();
+                if (!roomCode) {
+                    return res.status(400).json({ error: "roomCode is required" });
+                }
+
+                // keep it simple & safe for URLs/logs
+                if (!/^[a-zA-Z0-9_-]{1,32}$/.test(roomCode)) {
+                    return res.status(400).json({ error: "invalid roomCode (use 1-32 chars: a-zA-Z0-9_- )" });
+                }
+
+                const listings: any[] = await matchMaker.query({ name: "my_room" } as any);
+                const existing = listings.find((l) => l?.metadata?.roomCode === roomCode);
+                if (existing?.roomId) {
+                    return res.json({ roomId: existing.roomId, created: false, roomCode });
+                }
+
+                const createdRoom: any = await matchMaker.createRoom("my_room", { roomCode } as any);
+                return res.json({ roomId: createdRoom.roomId, created: true, roomCode });
+
+            } catch (e: any) {
+                console.error("/roomByCode failed:", e);
+                return res.status(500).json({ error: e?.message || "internal error" });
+            }
         });
 
         // 健康检查

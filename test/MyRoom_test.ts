@@ -14,11 +14,12 @@ describe("testing your Colyseus app", () => {
   beforeEach(async () => await colyseus.cleanup());
 
   it("connecting into a room", async () => {
+    const roomCode = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     // `room` is the server-side Room instance reference.
-    const room = await colyseus.createRoom<MyRoomState>("my_room", {});
+    const room = await colyseus.createRoom<MyRoomState>("my_room", { roomCode });
 
     // `client1` is the client-side `Room` instance reference (same as JavaScript SDK)
-    const client1 = await colyseus.connectTo(room);
+    const client1 = await colyseus.connectTo(room, { roomCode });
 
     // make your assertions
     assert.strictEqual(client1.sessionId, room.clients[0].sessionId);
